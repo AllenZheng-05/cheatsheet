@@ -19,7 +19,7 @@ body:not(:has(section:target)) #setup { display: block; }
 </style>
 </head>
 <body>
-<nav><a href="#setup">Setup</a> | <a href="#imports">Imports</a> | <a href="#core">Core template</a> | <a href="#json">JSON parsing</a> | <a href="#nav">Navigation</a> | <a href="#ext">Extensions</a> | <a href="#live">Live updates</a> | <a href="#problems">Problems</a> | <a href="#compose">Compose ref</a> | <a href="#kotlin">Kotlin ref</a> | <a href="#bugs">Errors</a></nav>
+<nav><a href="#setup">Setup</a> | <a href="#imports">Imports</a> | <a href="#core">Core template</a> | <a href="#json">JSON parsing</a> | <a href="#nav">Navigation</a> | <a href="#ext">Extensions</a> | <a href="#live">Live updates</a> | <a href="#problems">Problems</a> | <a href="#compose">Compose ref</a> | <a href="#kotlin">Kotlin ref</a> | <a href="#bugs">Errors</a> | <a href="#extras">Extras</a></nav>
 
 <section id="setup">
 <h2>Project setup</h2>
@@ -784,6 +784,209 @@ viewModel::load       <span class="c">// function reference = { viewModel.load()
 <tr><td>Local server unreachable from the emulator</td><td>Use <code>10.0.2.2</code>, not <code>localhost</code></td></tr>
 <tr><td>HTTP 429</td><td>Rate limited. Catch <code>HttpException</code>, show a message, wait before retrying.</td></tr>
 </table>
+</section>
+
+<section id="extras">
+<h2>Extras</h2>
+
+<h3>Grid instead of a list</h3>
+<pre><code>import androidx.compose.foundation.lazy.grid.*      <span class="c">// LazyVerticalGrid, GridCells, items</span>
+
+LazyVerticalGrid(
+    columns = GridCells.Fixed(2),                    <span class="c">// or GridCells.Adaptive(150.dp)</span>
+    modifier = modifier,
+    contentPadding = PaddingValues(8.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp)
+) {
+    items(list, key = { it.id }) { item -&gt;
+        Card(Modifier.clickable { onClick(item.id) }) {
+            Column(Modifier.padding(12.dp)) {
+                AsyncImage(model = item.image, contentDescription = item.name, modifier = Modifier.size(64.dp))
+                Text(item.name, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}</code></pre>
+
+<h3>Swipeable pages + tabs (Pager)</h3>
+<pre><code>import androidx.compose.foundation.pager.*          <span class="c">// HorizontalPager, rememberPagerState</span>
+
+val titles = listOf("Stocks", "Crypto", "Watchlist")
+val pagerState = rememberPagerState(pageCount = { titles.size })
+val scope = rememberCoroutineScope()
+
+Column(modifier.fillMaxSize()) {
+    TabRow(selectedTabIndex = pagerState.currentPage) {
+        titles.forEachIndexed { i, title -&gt;
+            Tab(
+                selected = pagerState.currentPage == i,
+                onClick = { scope.launch { pagerState.animateScrollToPage(i) } },
+                text = { Text(title) }
+            )
+        }
+    }
+    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page -&gt;
+        when (page) {
+            0 -&gt; StocksScreen()
+            1 -&gt; CryptoScreen()
+            else -&gt; WatchlistScreen()
+        }
+    }
+}</code></pre>
+
+<h3>Snackbar (messages, alerts)</h3>
+<pre><code>val snackbarHostState = remember { SnackbarHostState() }
+val scope = rememberCoroutineScope()
+
+Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { innerPadding -&gt;
+    Button(onClick = { scope.launch { snackbarHostState.showSnackbar("Saved") } }) { Text("Save") }
+}
+
+<span class="c">// One-off events from the ViewModel (price alert, error toast):</span>
+<span class="c">// ViewModel:</span>
+private val _events = MutableSharedFlow&lt;String&gt;()
+val events: SharedFlow&lt;String&gt; = _events.asSharedFlow()
+<span class="c">// ...inside a coroutine: _events.emit("AAPL crossed $200")</span>
+
+<span class="c">// Screen:</span>
+LaunchedEffect(Unit) {
+    viewModel.events.collect { snackbarHostState.showSnackbar(it) }
+}</code></pre>
+
+<h3>Load more at the bottom (pagination)</h3>
+<pre><code><span class="c">// JSONPlaceholder: ?_page=1&amp;_limit=20   ·   PokeAPI: ?offset=0&amp;limit=20</span>
+@GET("posts")
+suspend fun getPosts(@Query("_page") page: Int, @Query("_limit") limit: Int = 20): List&lt;Post&gt;
+
+class FeedViewModel : ViewModel() {
+    private val repository = PostRepository()
+    private var page = 1
+    private var loading = false
+
+    private val _items = MutableStateFlow&lt;List&lt;Post&gt;&gt;(emptyList())
+    val items: StateFlow&lt;List&lt;Post&gt;&gt; = _items.asStateFlow()
+    private val _endReached = MutableStateFlow(false)
+    val endReached: StateFlow&lt;Boolean&gt; = _endReached.asStateFlow()
+
+    init { loadMore() }
+
+    fun loadMore() {
+        if (loading || _endReached.value) return       <span class="c">// no double loads</span>
+        loading = true
+        viewModelScope.launch {
+            try {
+                val next = repository.getPosts(page)
+                if (next.isEmpty()) _endReached.value = true
+                else { _items.update { it + next }; page++ }
+            } catch (e: Exception) {
+                <span class="c">// keep what we have; could expose an error flag for a "Retry" row</span>
+            } finally {
+                loading = false
+            }
+        }
+    }
+}
+
+<span class="c">// Screen: the last row triggers the next page when it scrolls into view</span>
+LazyColumn {
+    items(items, key = { it.id }) { PostRow(it) }
+    if (!endReached) item {
+        LaunchedEffect(items.size) { viewModel.loadMore() }
+        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+    }
+}</code></pre>
+
+<h3>Save favorites across app restarts (SharedPreferences)</h3>
+<pre><code><span class="c">// AndroidViewModel gets the Application (a Context). viewModel() still creates it.</span>
+class CoinListViewModel(app: Application) : AndroidViewModel(app) {
+    private val prefs = app.getSharedPreferences("prefs", Context.MODE_PRIVATE)
+
+    private val _favs = MutableStateFlow(prefs.getStringSet("favs", emptySet())!!.toSet())
+    val favs: StateFlow&lt;Set&lt;String&gt;&gt; = _favs.asStateFlow()
+
+    fun toggleFav(id: String) {
+        _favs.update { if (id in it) it - id else it + id }
+        prefs.edit().putStringSet("favs", _favs.value).apply()
+    }
+}
+<span class="c">// imports: android.app.Application, android.content.Context, androidx.lifecycle.AndroidViewModel</span>
+<span class="c">// Say: "In production I'd use DataStore or Room."</span></code></pre>
+
+<h3>Parse a JSON string or a local file (mock data, no network)</h3>
+<pre><code>import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+
+<span class="c">// From a string:</span>
+val json = """[{"id":1,"name":"Leanne","email":"a@b.c","company":{"name":"Acme"}}]"""
+val users: List&lt;User&gt; = Gson().fromJson(json, object : TypeToken&lt;List&lt;User&gt;&gt;() {}.type)
+<span class="c">// simpler for arrays:</span>
+val users2: List&lt;User&gt; = Gson().fromJson(json, Array&lt;User&gt;::class.java).toList()
+
+<span class="c">// From a file: right-click app → New → Folder → Assets Folder, put users.json in it.</span>
+<span class="c">// In an AndroidViewModel (needs a Context):</span>
+val text = getApplication&lt;Application&gt;().assets.open("users.json").bufferedReader().use { it.readText() }
+
+<span class="c">// Fake a slow network so the loading state shows:</span>
+viewModelScope.launch { delay(1_000); _state.value = UiState.Success(users) }</code></pre>
+
+<h3>API that needs a key</h3>
+<pre><code><span class="c">// Key in a header, one endpoint:</span>
+@GET("v1/assets")
+suspend fun getAssets(@Header("Authorization") auth: String = "Bearer $API_KEY"): AssetsResponse
+
+<span class="c">// Key in a query parameter:</span>
+@GET("data") suspend fun getData(@Query("apikey") key: String = API_KEY): Data
+
+<span class="c">// Key on every request: add an interceptor in ApiClient</span>
+private val client = OkHttpClient.Builder()
+    .addInterceptor { chain -&gt;
+        chain.proceed(chain.request().newBuilder().addHeader("x-api-key", API_KEY).build())
+    }
+    .addInterceptor(logging)
+    .build()
+
+const val API_KEY = "..."   <span class="c">// top level in ApiClient.kt; say "in production this goes in local.properties / BuildConfig"</span>
+<span class="c">// imports: retrofit2.http.Header</span></code></pre>
+
+<h3>Image placeholder, error, round crop</h3>
+<pre><code>AsyncImage(
+    model = coin.image,
+    contentDescription = coin.name,
+    modifier = Modifier.size(40.dp).clip(CircleShape),
+    contentScale = ContentScale.Crop,
+    placeholder = ColorPainter(Color.LightGray),                         <span class="c">// while loading</span>
+    error = rememberVectorPainter(Icons.Filled.BrokenImage)              <span class="c">// failed or bad URL</span>
+)
+<span class="c">// imports: androidx.compose.ui.draw.clip, androidx.compose.foundation.shape.CircleShape,</span>
+<span class="c">// androidx.compose.ui.layout.ContentScale, androidx.compose.ui.graphics.painter.ColorPainter,</span>
+<span class="c">// androidx.compose.ui.graphics.vector.rememberVectorPainter</span></code></pre>
+
+<h3>Confirm dialog</h3>
+<pre><code>var showDialog by remember { mutableStateOf(false) }
+if (showDialog) {
+    AlertDialog(
+        onDismissRequest = { showDialog = false },
+        title = { Text("Remove from watchlist?") },
+        confirmButton = { TextButton(onClick = { viewModel.remove(id); showDialog = false }) { Text("Remove") } },
+        dismissButton = { TextButton(onClick = { showDialog = false }) { Text("Cancel") } }
+    )
+}</code></pre>
+
+<h3>Debounced search (only filter after typing pauses)</h3>
+<pre><code>@OptIn(FlowPreview::class)
+val visible = combine(_state, _query.debounce(300)) { state, q -&gt; <span class="c">/* filter as before */</span> }
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Loading)
+<span class="c">// Say: "With server-side search I'd debounce so we don't fire a request per keystroke."</span></code></pre>
+
+<h3>Dates from JSON</h3>
+<pre><code><span class="c">// "2026-12-01T16:00:00Z" → "Dec 1, 4:00 PM"  (minSdk 26, so java.time works)</span>
+val formatted = Instant.parse(iso)
+    .atZone(ZoneId.systemDefault())
+    .format(DateTimeFormatter.ofPattern("MMM d, h:mm a"))
+<span class="c">// imports: java.time.Instant, java.time.ZoneId, java.time.format.DateTimeFormatter</span></code></pre>
 </section>
 
 </body>
