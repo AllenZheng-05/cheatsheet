@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Android Interview Cheatsheet</title>
+<style>
+body { font-family: system-ui, sans-serif; max-width: 900px; margin: 0 auto; padding: 0 12px 40px; background: #fff; color: #111; line-height: 1.5; }
+nav { position: sticky; top: 0; background: #fff; padding: 10px 0; border-bottom: 1px solid #ccc; }
+pre { background: #f4f4f4; padding: 10px; overflow-x: auto; font-size: 13px; }
+code { background: #f4f4f4; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid #ccc; padding: 4px 6px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.c { color: #777; }
+section { display: none; scroll-margin-top: 100px; }
+section:target { display: block; }
+body:not(:has(section:target)) #setup { display: block; }
+</style>
+</head>
+<body>
+<nav><a href="#setup">Setup</a> | <a href="#imports">Imports</a> | <a href="#core">Core template</a> | <a href="#json">JSON parsing</a> | <a href="#nav">Navigation</a> | <a href="#ext">Extensions</a> | <a href="#live">Live updates</a> | <a href="#problems">Problems</a> | <a href="#compose">Compose ref</a> | <a href="#kotlin">Kotlin ref</a> | <a href="#bugs">Errors</a></nav>
+
+<section id="setup">
+<h2>Project setup</h2>
+
+<h3><code>gradle/libs.versions.toml</code></h3>
+<p>Pinned for Kotlin 2.0.21. Don't accept "newer version" hints. Set <code>lifecycleRuntimeKtx = "2.8.7"</code>.</p>
+<pre><code>[versions]
+lifecycle = "2.8.7"
+navigationCompose = "2.8.9"
+retrofit = "2.11.0"
+okhttp = "4.12.0"
+coil = "3.0.4"
+
+[libraries]
+androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycle" }
+androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle" }
+androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
+androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
+retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = "retrofit" }
+retrofit-converter-gson = { group = "com.squareup.retrofit2", name = "converter-gson", version.ref = "retrofit" }
+okhttp-logging = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
+coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
+coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }</code></pre>
+
+<h3><code>app/build.gradle.kts</code> → <code>dependencies { }</code></h3>
+<pre><code>implementation(libs.androidx.lifecycle.viewmodel.compose)
+implementation(libs.androidx.lifecycle.runtime.compose)
+implementation(libs.androidx.navigation.compose)
+implementation(libs.androidx.compose.material.icons.extended)
+implementation(libs.retrofit)
+implementation(libs.retrofit.converter.gson)
+implementation(libs.okhttp.logging)
+implementation(libs.coil.compose)
+implementation(libs.coil.network.okhttp)   <span class="c">// Coil 3 shows nothing for URLs without this</span></code></pre>
+
+<h3><code>AndroidManifest.xml</code> (above <code>&lt;application&gt;</code>)</h3>
+<pre><code>&lt;uses-permission android:name="android.permission.INTERNET" /&gt;
+<span class="c">&lt;!-- only if forced onto http://, add to &lt;application&gt;: android:usesCleartextTraffic="true" --&gt;</span></code></pre>
+
+<h3>Android Studio settings</h3>
+<ul>
+<li>Turn off AI: Settings → Tools → Gemini (and any Copilot plugin)</li>
+<li>Settings → Editor → General → Auto Import → Kotlin → <b>Add unambiguous imports on the fly</b></li>
+<li>Alt+Enter = import / quick fix · Ctrl+Alt+O = optimize imports · Shift+F6 = rename</li>
+</ul>
+<h3>Git reset between runs</h3>
+<pre><code>git tag skeleton          <span class="c"># once</span>
+git reset --hard skeleton &amp;&amp; git clean -fd</code></pre>
+<p><code>.gitignore</code> should include <code>.kotlin</code> and <code>.idea</code>.</p>
+<h3>Folder layout</h3>
+<pre><code>com.example.skeleton/
+├── MainActivity.kt           <span class="c">← setContent, theme, Scaffold, NavHost. No data.</span>
+├── data/
+│   ├── ApiClient.kt          <span class="c">← Retrofit + OkHttp</span>
+│   ├── User.kt               <span class="c">← models (data classes)</span>
+│   ├── UserApi.kt            <span class="c">← Retrofit interface</span>
+│   └── UserRepository.kt     <span class="c">← single source of data</span>
+└── ui/
+    ├── UiState.kt
+    ├── theme/
+    ├── list/   ListViewModel.kt, ListScreen.kt
+    └── detail/ DetailViewModel.kt, DetailScreen.kt</code></pre>
+</section>
+
+<section id="imports">
+<h2>Imports (paste at the top of any UI file)</h2>
+<pre><code>import androidx.compose.foundation.*                 <span class="c">// clickable, background, Image</span>
+import androidx.compose.foundation.layout.*          <span class="c">// Row, Column, Box, Spacer, padding, size, width, fillMaxWidth</span>
+import androidx.compose.foundation.lazy.*            <span class="c">// LazyColumn, items, item</span>
+import androidx.compose.material3.*                  <span class="c">// Text, Button, Scaffold, TopAppBar, MaterialTheme, FilterChip</span>
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*      <span class="c">// Icons.Filled.Search, Star, Refresh</span>
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.runtime.*                    <span class="c">// Composable, remember, mutableStateOf, getValue, setValue, LaunchedEffect</span>
+import androidx.compose.ui.*                         <span class="c">// Modifier, Alignment</span>
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*                    <span class="c">// dp, sp</span>
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import coil3.compose.AsyncImage</code></pre>
+<p>ViewModel files: <code>androidx.lifecycle.ViewModel</code>, <code>androidx.lifecycle.viewModelScope</code>, <code>kotlinx.coroutines.flow.*</code>, <code>kotlinx.coroutines.launch</code>, <code>kotlinx.coroutines.delay</code>, <code>kotlinx.coroutines.isActive</code>.<br>
+Retrofit: <code>retrofit2.http.GET</code>, <code>retrofit2.http.Path</code>, <code>retrofit2.http.Query</code>, <code>retrofit2.HttpException</code>. Gson: <code>com.google.gson.annotations.SerializedName</code>.</p>
+</section>
+
+<section id="core">
+<h2>Core template: fetch → list (Problem 2A)</h2>
+<p>Every problem is this template with a different model and endpoint.</p>
+
+<h3><code>data/ApiClient.kt</code></h3>
+<pre><code>package com.example.skeleton.data
+
+import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
+
+object ApiClient {
+    private val logging = HttpLoggingInterceptor().apply {
+        level = HttpLoggingInterceptor.Level.BODY            <span class="c">// full JSON in Logcat</span>
+    }
+    private val client = OkHttpClient.Builder().addInterceptor(logging).build()
+
+    fun retrofit(baseUrl: String): Retrofit = Retrofit.Builder()
+        .baseUrl(baseUrl)                                    <span class="c">// MUST end with "/"</span>
+        .client(client)
+        .addConverterFactory(GsonConverterFactory.create())
+        .build()
+}</code></pre>
+
+<h3><code>ui/UiState.kt</code></h3>
+<pre><code>package com.example.skeleton.ui
+
+sealed interface UiState&lt;out T&gt; {
+    data object Loading : UiState&lt;Nothing&gt;
+    data class Success&lt;T&gt;(val data: T) : UiState&lt;T&gt;
+    data class Error(val message: String) : UiState&lt;Nothing&gt;
+}</code></pre>
+
+<h3>Model + API + Repository (<code>data/</code>)</h3>
+<pre><code>data class User(
+    val id: Int,
+    val name: String,
+    val email: String,
+    val company: Company
+)
+data class Company(val name: String)
+
+interface UserApi {
+    @GET("users")
+    suspend fun getUsers(): List&lt;User&gt;
+
+    @GET("users/{id}/posts")
+    suspend fun getPosts(@Path("id") userId: Int): List&lt;Post&gt;
+}
+
+class UserRepository {
+    private val api: UserApi = ApiClient
+        .retrofit("https://jsonplaceholder.typicode.com/")
+        .create(UserApi::class.java)
+
+    suspend fun getUsers(): List&lt;User&gt; = api.getUsers()
+    suspend fun getPosts(userId: Int): List&lt;Post&gt; = api.getPosts(userId)
+}</code></pre>
+
+<h3>ViewModel</h3>
+<pre><code>class UserListViewModel : ViewModel() {
+    private val repository = UserRepository()
+
+    private val _state = MutableStateFlow&lt;UiState&lt;List&lt;User&gt;&gt;&gt;(UiState.Loading)
+    val state: StateFlow&lt;UiState&lt;List&lt;User&gt;&gt;&gt; = _state.asStateFlow()
+
+    init { load() }                                   <span class="c">// once; rotation reuses this ViewModel</span>
+
+    fun load() {
+        _state.value = UiState.Loading
+        viewModelScope.launch {
+            _state.value = try {
+                UiState.Success(repository.getUsers())
+            } catch (e: Exception) {
+                UiState.Error(e.message ?: "Something went wrong")
+            }
+        }
+    }
+}</code></pre>
+
+<h3>Screen</h3>
+<pre><code>@Composable
+fun UserListScreen(
+    onUserClick: (Int) -&gt; Unit,
+    modifier: Modifier = Modifier,
+    viewModel: UserListViewModel = viewModel()
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        when (val s = state) {                          <span class="c">// local val → smart cast works</span>
+            UiState.Loading -&gt; CircularProgressIndicator()
+            is UiState.Error -&gt; ErrorView(s.message, onRetry = viewModel::load)
+            is UiState.Success -&gt;
+                if (s.data.isEmpty()) Text("No users")
+                else LazyColumn(Modifier.fillMaxSize()) {
+                    items(s.data, key = { it.id }) { user -&gt;
+                        UserRow(user, Modifier.clickable { onUserClick(user.id) })
+                        HorizontalDivider()
+                    }
+                }
+        }
+    }
+}
+
+@Composable
+fun UserRow(user: User, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text(user.name, fontWeight = FontWeight.Bold)
+        Text(user.email, style = MaterialTheme.typography.bodySmall)
+        Text(user.company.name, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+fun ErrorView(message: String, onRetry: () -&gt; Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(message)
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = onRetry) { Text("Retry") }
+    }
+}</code></pre>
+
+<h3>Row with icon + price on the right (Problem 1A pattern)</h3>
+<pre><code>@Composable
+fun StockRow(stock: Stock, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AsyncImage(model = stock.url, contentDescription = stock.name, modifier = Modifier.size(32.dp))
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(stock.symbol, fontWeight = FontWeight.Bold)
+            Text(stock.name, style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.weight(1f))                    <span class="c">// pushes the price to the right edge</span>
+        Column(horizontalAlignment = Alignment.End) {
+            Text("$" + "%.2f".format(stock.price))
+            Text(
+                (if (stock.change &gt;= 0) "+" else "") + "%.2f%%".format(stock.change),
+                color = if (stock.change &gt;= 0) Color(0xFF00C805) else Color.Red
+            )
+        }
+    }
+}</code></pre>
+</section>
+
+<section id="json">
+<h2>JSON → data classes</h2>
+<table>
+<tr><th>JSON looks like</th><th>Kotlin</th></tr>
+<tr><td><code>[ {...}, {...} ]</code> (top-level array)</td><td><code>suspend fun get(): List&lt;Item&gt;</code></td></tr>
+<tr><td><code>{ "results": [ ... ] }</code> (wrapped)</td><td><code>data class Resp(val results: List&lt;Item&gt;)</code> → <code>suspend fun get(): Resp</code></td></tr>
+<tr><td><code>"current_price": 1.2</code> (snake_case)</td><td><code>@SerializedName("current_price") val currentPrice: Double</code></td></tr>
+<tr><td><code>"quotes": { "USD": { "price": 1 } }</code></td><td>One data class per object level; <code>@SerializedName("USD") val usd: UsdQuote</code></td></tr>
+<tr><td>Field sometimes null or missing</td><td>Make it nullable: <code>val change: Double?</code> (Gson leaves null even in non-null fields)</td></tr>
+<tr><td><code>"lat": "-37.31"</code> (number as string)</td><td><code>val lat: String</code>, then <code>lat.toDoubleOrNull()</code></td></tr>
+<tr><td>Fields you don't need</td><td>Leave them out. Gson ignores undeclared keys.</td></tr>
+<tr><td><code>?vs_currency=usd</code></td><td><code>@Query("vs_currency") currency: String = "usd"</code></td></tr>
+<tr><td><code>/users/{id}/posts</code></td><td><code>@GET("users/{id}/posts") suspend fun posts(@Path("id") id: Int)</code></td></tr>
+</table>
+<p>Models use <code>val</code>, never <code>var</code>. To change one, make a new object with <code>copy()</code> so the StateFlow emits.</p>
+</section>
+
+<section id="nav">
+<h2>Navigation: list → detail</h2>
+
+<h3><code>MainActivity.kt</code> with a NavHost</h3>
+<pre><code>class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            SkeletonTheme {
+                val nav = rememberNavController()
+                NavHost(navController = nav, startDestination = "list") {
+                    composable("list") {
+                        UserListScreen(
+                            onUserClick = { id -&gt; nav.navigate("detail/$id") },
+                            modifier = Modifier.safeDrawingPadding()   <span class="c">// no Scaffold here → keep clear of the status bar</span>
+                        )
+                    }
+                    composable(
+                        route = "detail/{id}",
+                        arguments = listOf(navArgument("id") { type = NavType.IntType })
+                    ) {
+                        UserDetailScreen(onBack = { nav.popBackStack() })
+                    }
+                }
+            }
+        }
+    }
+}</code></pre>
+<p>Imports: <code>androidx.navigation.compose.NavHost</code>, <code>androidx.navigation.compose.composable</code>, <code>androidx.navigation.compose.rememberNavController</code>, <code>androidx.navigation.NavType</code>, <code>androidx.navigation.navArgument</code>.
+Each screen then uses its own <code>Scaffold</code> and <code>innerPadding</code>. For a string id, use <code>NavType.StringType</code>.</p>
+
+<h3>Detail ViewModel: read the id from <code>SavedStateHandle</code></h3>
+<pre><code>class UserDetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
+    private val userId: Int = checkNotNull(savedStateHandle["id"])   <span class="c">// filled from the route automatically</span>
+    private val repository = UserRepository()
+
+    private val _posts = MutableStateFlow&lt;UiState&lt;List&lt;Post&gt;&gt;&gt;(UiState.Loading)
+    val posts: StateFlow&lt;UiState&lt;List&lt;Post&gt;&gt;&gt; = _posts.asStateFlow()
+
+    init { load() }
+
+    fun load() {
+        _posts.value = UiState.Loading
+        viewModelScope.launch {
+            _posts.value = try { UiState.Success(repository.getPosts(userId)) }
+                           catch (e: Exception) { UiState.Error(e.message ?: "Error") }
+        }
+    }
+}</code></pre>
+<p><code>viewModel()</code> inside a <code>composable(...)</code> destination passes the route arguments in the <code>SavedStateHandle</code>. Import <code>androidx.lifecycle.SavedStateHandle</code>.</p>
+
+<h3>Detail screen with a back arrow</h3>
+<pre><code>@OptIn(ExperimentalMaterial3Api::class)               <span class="c">// TopAppBar needs this</span>
+@Composable
+fun UserDetailScreen(onBack: () -&gt; Unit, viewModel: UserDetailViewModel = viewModel()) {
+    val posts by viewModel.posts.collectAsStateWithLifecycle()
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Profile") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        }
+    ) { innerPadding -&gt;
+        Box(Modifier.padding(innerPadding).fillMaxSize(), contentAlignment = Alignment.Center) {
+            when (val s = posts) {
+                UiState.Loading -&gt; CircularProgressIndicator()
+                is UiState.Error -&gt; ErrorView(s.message, viewModel::load)
+                is UiState.Success -&gt; LazyColumn(Modifier.fillMaxSize()) {
+                    items(s.data, key = { it.id }) { post -&gt;
+                        Text(post.title, Modifier.padding(16.dp))
+                        HorizontalDivider()
+                    }
+                }
+            }
+        }
+    }
+}</code></pre>
+
+<h3>Alternative: reuse already-loaded list data</h3>
+<pre><code><span class="c">// In setContent, before NavHost: one ViewModel scoped to the Activity, shared by both screens</span>
+val listVm: UserListViewModel = viewModel()
+<span class="c">// in the detail destination:</span>
+val id = entry.arguments!!.getInt("id")              <span class="c">// composable(...) { entry -&gt; ... }</span>
+val state by listVm.state.collectAsStateWithLifecycle()
+val user = (state as? UiState.Success)?.data?.find { it.id == id }</code></pre>
+</section>
+
+<section id="ext">
+<h2>Extensions</h2>
+
+<h3>Search + sort: derive the visible list (4A, 4B, 4G)</h3>
+<pre><code>enum class SortOrder { RANK, PRICE, CHANGE }
+
+class CoinListViewModel : ViewModel() {
+    private val repository = CoinRepository()
+
+    private val _state = MutableStateFlow&lt;UiState&lt;List&lt;Coin&gt;&gt;&gt;(UiState.Loading)
+    private val _query = MutableStateFlow("")
+    private val _sort = MutableStateFlow(SortOrder.RANK)
+    val query: StateFlow&lt;String&gt; = _query.asStateFlow()
+    val sort: StateFlow&lt;SortOrder&gt; = _sort.asStateFlow()
+
+    <span class="c">// What the screen shows = fetched data + query + sort</span>
+    val visible: StateFlow&lt;UiState&lt;List&lt;Coin&gt;&gt;&gt; =
+        combine(_state, _query, _sort) { state, q, sort -&gt;
+            if (state !is UiState.Success) state
+            else UiState.Success(
+                state.data
+                    .filter { q.isBlank() || it.name.contains(q, true) || it.symbol.contains(q, true) }
+                    .let { list -&gt;
+                        when (sort) {
+                            SortOrder.RANK -&gt; list.sortedBy { it.rank }
+                            SortOrder.PRICE -&gt; list.sortedByDescending { it.price }
+                            SortOrder.CHANGE -&gt; list.sortedByDescending { it.change }
+                        }
+                    }
+            )
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Loading)
+
+    fun onQueryChange(q: String) { _query.value = q }
+    fun onSortChange(s: SortOrder) { _sort.value = s }
+
+    init { load() }
+    fun load() { <span class="c">/* same as the core template, writing to _state */</span> }
+}</code></pre>
+
+<pre><code><span class="c">// Screen: search field + chips above the list</span>
+val query by viewModel.query.collectAsStateWithLifecycle()
+val sort by viewModel.sort.collectAsStateWithLifecycle()
+
+Column(modifier.fillMaxSize()) {
+    OutlinedTextField(
+        value = query,                                <span class="c">// what the field shows</span>
+        onValueChange = viewModel::onQueryChange,     <span class="c">// called with the new text on every keystroke</span>
+        label = { Text("Search") },
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().padding(16.dp)
+    )
+    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SortOrder.entries.forEach { option -&gt;
+            FilterChip(
+                selected = sort == option,
+                onClick = { viewModel.onSortChange(option) },
+                label = { Text(option.name.lowercase().replaceFirstChar { it.uppercase() }) }
+            )
+        }
+    }
+    <span class="c">// then the Box + when(visible) block; empty Success → Text("No coins match \"$query\"")</span>
+}</code></pre>
+
+<h3>4C Retry</h3>
+<p>The error state shows <code>Button(onClick = viewModel::load)</code>. Test with airplane mode.</p>
+<h3>4D Pull to refresh</h3>
+<pre><code>@OptIn(ExperimentalMaterial3Api::class)
+PullToRefreshBox(
+    isRefreshing = isRefreshing,          <span class="c">// separate StateFlow&lt;Boolean&gt;</span>
+    onRefresh = viewModel::refresh
+) { LazyColumn { ... } }</code></pre>
+<p>Keep the old list while refreshing. Don't switch to <code>Loading</code>.</p>
+<h3>4E Auto-refresh every 30 s</h3>
+<pre><code>init {
+    viewModelScope.launch {
+        while (isActive) { load(); delay(30_000) }
+    }
+}</code></pre>
+<p>It stops automatically when the ViewModel is cleared.</p>
+<h3>4F Favorites pinned to top</h3>
+<pre><code>private val _favs = MutableStateFlow&lt;Set&lt;String&gt;&gt;(emptySet())
+fun toggleFav(id: String) =
+    _favs.update { if (id in it) it - id else it + id }
+<span class="c">// in combine: .sortedByDescending { it.id in favs }</span></code></pre>
+<h3>Timestamp header</h3>
+<pre><code>val time = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+LazyColumn { item { Text("Updated $time") } ; items(...) }</code></pre>
+<h3>HTTP 429 / status codes</h3>
+<pre><code>} catch (e: HttpException) {
+    UiState.Error(if (e.code() == 429)
+        "Rate limited (429). Try again in a minute."
+        else "Server error ${e.code()}")
+} catch (e: Exception) { ... }</code></pre>
+<p>Put <code>HttpException</code> before <code>Exception</code>.</p>
+</section>
+
+<section id="live">
+<h2>Live-updating lists (Level 5)</h2>
+
+<h3>5A Ticker: prices change every second, pause/resume, alerts</h3>
+<pre><code>data class Quote(val symbol: String, val price: Double, val previous: Double)
+
+class TickerViewModel : ViewModel() {
+    private val _quotes = MutableStateFlow(
+        listOf("AAPL", "NVDA", "HOOD", "TSLA", "AMZN").map { Quote(it, 100.0, 100.0) }
+    )
+    val quotes: StateFlow&lt;List&lt;Quote&gt;&gt; = _quotes.asStateFlow()
+
+    private val _running = MutableStateFlow(false)
+    val running: StateFlow&lt;Boolean&gt; = _running.asStateFlow()
+    private var job: Job? = null
+
+    init { start() }
+
+    fun start() {
+        if (job?.isActive == true) return              <span class="c">// never two loops</span>
+        _running.value = true
+        job = viewModelScope.launch {
+            while (isActive) {
+                delay(1_000)
+                _quotes.update { list -&gt;
+                    list.map { q -&gt;
+                        q.copy(previous = q.price,
+                               price = q.price * (1 + Random.nextDouble(-0.01, 0.01)))
+                    }
+                }
+            }
+        }
+    }
+
+    fun pause() { job?.cancel(); _running.value = false }
+}</code></pre>
+<pre><code><span class="c">// Row color</span>
+val color = when {
+    q.price &gt; q.previous -&gt; Color(0xFF00C805)
+    q.price &lt; q.previous -&gt; Color.Red
+    else -&gt; MaterialTheme.colorScheme.onSurface
+}
+<span class="c">// List: items(quotes, key = { it.symbol }) { ... }   ← stable keys, no flicker</span>
+<span class="c">// Button: if (running) Button(viewModel::pause) { Text("Pause") } else Button(viewModel::start) { Text("Resume") }</span></code></pre>
+<p><b>Alerts extension:</b> store <code>targets: Map&lt;String, Double&gt;</code> and an <code>alerted: Set&lt;String&gt;</code>. In the loop, when the price crosses the target and the symbol isn't in <code>alerted</code>, emit to a <code>MutableSharedFlow&lt;String&gt;</code>. The screen collects it in <code>LaunchedEffect(Unit)</code> and calls <code>snackbarHostState.showSnackbar(msg)</code>.</p>
+<p>Imports: <code>kotlinx.coroutines.Job</code>, <code>kotlinx.coroutines.flow.update</code>, <code>kotlin.random.Random</code>.</p>
+
+<h3>5B Countdown timers</h3>
+<pre><code>data class Timer(val id: Int, val remaining: Int, val running: Boolean = true)
+
+class TimersViewModel : ViewModel() {
+    private var nextId = 0
+    private val _timers = MutableStateFlow&lt;List&lt;Timer&gt;&gt;(emptyList())
+    val timers: StateFlow&lt;List&lt;Timer&gt;&gt; = _timers.asStateFlow()
+
+    init {
+        viewModelScope.launch {                        <span class="c">// ONE loop ticks every running timer</span>
+            while (isActive) {
+                delay(1_000)
+                _timers.update { list -&gt;
+                    list.map { if (it.running &amp;&amp; it.remaining &gt; 0) it.copy(remaining = it.remaining - 1) else it }
+                }
+            }
+        }
+    }
+    fun add() = _timers.update { it + Timer(nextId++, 30) }
+    fun remove(id: Int) = _timers.update { list -&gt; list.filterNot { it.id == id } }
+    fun toggle(id: Int) = _timers.update { list -&gt;
+        list.map { if (it.id == id) it.copy(running = !it.running) else it }
+    }
+}
+<span class="c">// Row text: if (t.remaining == 0) "Done" else "${t.remaining}s"</span></code></pre>
+</section>
+
+<section id="problems">
+<h2>Problems and reference solutions</h2>
+<p>Each one is the core template plus the differences listed here.</p>
+
+<details>
+<summary>0A Blank-project sprint (&lt; 8 min)</summary>
+<ol>
+<li>File → New Project → Empty Activity (Compose), Kotlin DSL, minSdk 26. Run once.</li>
+<li>Paste the <a href="#setup">toml + gradle lines</a>, set <code>lifecycleRuntimeKtx = "2.8.7"</code>, and sync.</li>
+<li>Add the INTERNET permission. Run. The screen shows "Hello Robinhood".</li>
+</ol>
+</details>
+
+<details>
+<summary>1A Watchlist from hardcoded data (12 min)</summary>
+<pre><code>data class Stock(val symbol: String, val name: String, val url: String, val price: Double, val change: Double)
+
+class StockRepository {
+    fun getStocks(): List&lt;Stock&gt; = listOf(
+        Stock("AAPL", "Apple", "", 187.42, 1.20),
+        Stock("HOOD", "Robinhood", "", 40.10, -0.85),
+        Stock("NVDA", "Nvidia", "", 300.00, 2.30),
+        Stock("TSLA", "Tesla", "", 250.00, -3.10),
+        Stock("GOOGL", "Google", "", 170.00, 0.40)
+    )
+}
+
+class WatchlistViewModel : ViewModel() {
+    private val repository = StockRepository()
+    private val _stocks = MutableStateFlow&lt;List&lt;Stock&gt;&gt;(emptyList())
+    val stocks: StateFlow&lt;List&lt;Stock&gt;&gt; = _stocks.asStateFlow()
+    init { _stocks.value = repository.getStocks() }
+}</code></pre>
+<p>Screen: <code>LazyColumn(modifier = modifier) { items(stocks, key = { it.symbol }) { StockRow(it); HorizontalDivider() } }</code>, using the <a href="#core">StockRow</a> above (green/red change = the surprise extension).<br>
+Pitfalls: pass the Scaffold padding into the <code>LazyColumn</code>, never <code>offset</code>. Give <code>AsyncImage</code> a size.</p>
+</details>
+
+<details>
+<summary>2A User directory (20 min)</summary>
+<p>API <code>https://jsonplaceholder.typicode.com/users</code>. This is exactly the <a href="#core">core template</a>.</p>
+<p>Empty-state extension: choose before building the list. <code>if (s.data.isEmpty()) Text("No users") else LazyColumn { ... }</code>. Calling a composable directly inside <code>LazyColumn { }</code> fails, so wrap it in <code>item { }</code> or decide outside.</p>
+</details>
+
+<details>
+<summary>2B Crypto list, nested price (CoinPaprika) (20 min)</summary>
+<pre><code>data class Ticker(
+    val id: String, val name: String, val symbol: String, val rank: Int,
+    val quotes: Quotes
+)
+data class Quotes(@SerializedName("USD") val usd: UsdQuote)
+data class UsdQuote(
+    val price: Double,
+    @SerializedName("percent_change_24h") val change24h: Double,
+    @SerializedName("market_cap") val marketCap: Double
+)
+
+interface PaprikaApi {
+    @GET("v1/tickers") suspend fun getTickers(): List&lt;Ticker&gt;
+    @GET("v1/tickers/{id}") suspend fun getTicker(@Path("id") id: String): Ticker
+}
+<span class="c">// base URL: "https://api.coinpaprika.com/"</span>
+<span class="c">// ViewModel: UiState.Success(repository.getTickers().sortedBy { it.rank }.take(50))</span>
+<span class="c">// Row: ticker.quotes.usd.price, ticker.quotes.usd.change24h</span></code></pre>
+<p>Extension: a header with the fetch time (see <a href="#ext">Timestamp header</a>).</p>
+</details>
+
+<details>
+<summary>2C Crypto markets with icons + 429 (CoinGecko) (20 min)</summary>
+<pre><code>data class Coin(
+    val id: String, val symbol: String, val name: String, val image: String,
+    @SerializedName("current_price") val currentPrice: Double,
+    @SerializedName("price_change_percentage_24h") val change24h: Double?   <span class="c">// sometimes null</span>
+)
+
+interface GeckoApi {
+    @GET("api/v3/coins/markets")
+    suspend fun getMarkets(
+        @Query("vs_currency") currency: String = "usd",
+        @Query("per_page") perPage: Int = 50
+    ): List&lt;Coin&gt;
+}
+<span class="c">// base URL: "https://api.coingecko.com/"  ·  keyless ≈ 5 calls/min → expect 429</span>
+<span class="c">// Row: AsyncImage(coin.image, coin.name, Modifier.size(32.dp)); coin.symbol.uppercase()</span>
+<span class="c">// change text: coin.change24h?.let { "%.2f%%".format(it) } ?: "—"</span></code></pre>
+</details>
+
+<details>
+<summary>3A User detail with a second request (15 min)</summary>
+<pre><code>data class Post(val id: Int, val userId: Int, val title: String, val body: String)
+<span class="c">// UserApi: @GET("users/{id}/posts") suspend fun getPosts(@Path("id") userId: Int): List&lt;Post&gt;</span></code></pre>
+<p>Use the <a href="#nav">NavHost + UserDetailViewModel(SavedStateHandle)</a> above. Show phone, website and city from the shared list ViewModel (or add <code>phone</code>, <code>website</code> and <code>address.city</code> to <code>User</code>), with the posts below.
+Extension: route <code>"post/{postId}"</code> → <code>@GET("posts/{id}")</code> showing <code>body</code>.</p>
+</details>
+
+<details>
+<summary>3B Pokédex: wrapped list, fetch by name (30 min)</summary>
+<pre><code>data class PokemonListResponse(val results: List&lt;PokemonEntry&gt;)
+data class PokemonEntry(val name: String, val url: String) {
+    val number: Int get() = url.trimEnd('/').substringAfterLast('/').toInt()
+}
+data class PokemonDetail(
+    val name: String, val height: Int, val weight: Int,
+    val sprites: Sprites, val types: List&lt;TypeSlot&gt;
+)
+data class Sprites(@SerializedName("front_default") val frontDefault: String?)
+data class TypeSlot(val type: NamedRef)
+data class NamedRef(val name: String)
+
+interface PokeApi {
+    @GET("pokemon") suspend fun getList(@Query("limit") limit: Int = 151): PokemonListResponse
+    @GET("pokemon/{name}") suspend fun getPokemon(@Path("name") name: String): PokemonDetail
+}
+<span class="c">// base URL: "https://pokeapi.co/api/v2/"</span>
+<span class="c">// list: repository returns api.getList().results</span>
+<span class="c">// route: "detail/{name}" with NavType.StringType; detail VM reads savedStateHandle["name"]</span>
+<span class="c">// display: name.replaceFirstChar { it.uppercase() }, types.joinToString { it.type.name }</span>
+<span class="c">// AsyncImage(model = detail.sprites.frontDefault, ...)</span></code></pre>
+</details>
+
+<details>
+<summary>4A–4G Extensions on the crypto app (~10 min each)</summary>
+<p>See <a href="#ext">Extensions</a>. Talk track: "I keep the fetched data untouched and derive the visible list, so search, sort and refresh don't fight each other."</p>
+</details>
+
+<details>
+<summary>5A Live ticker · 5B Timers (35 / 25 min)</summary>
+<p>See <a href="#live">Live-updating lists</a>. What they're probing: state lives in the ViewModel, rows use stable keys, and coroutines are cancelled properly.</p>
+</details>
+
+<details>
+<summary>6A Mock: crypto asset browser (closest to the real thing)</summary>
+<p>CoinPaprika list (2B) → <code>detail/{id}</code> with <code>getTicker(id)</code> showing rank, price, 24h change and market cap → search (4A).<br>
+Surprise: refresh every 15 s without losing the search. The 4E loop writes to <code>_state</code>, and <code>combine</code> keeps <code>_query</code> applied.<br>
+Follow-ups: "Why pass the id?" (small, survives process death, and the detail screen can refetch). "Rotation?" (the ViewModel survives). "10,000 assets?" (paging, server-side search, stable keys).</p>
+</details>
+
+<details>
+<summary>6B Mock: blank project, spoken spec (posts + comments)</summary>
+<pre><code>data class Post(val id: Int, val title: String, val body: String)
+data class Comment(val id: Int, val name: String, val email: String, val body: String)
+interface PostApi {
+    @GET("posts") suspend fun getPosts(): List&lt;Post&gt;
+    @GET("posts/{id}") suspend fun getPost(@Path("id") id: Int): Post
+    @GET("posts/{id}/comments") suspend fun getComments(@Path("id") id: Int): List&lt;Comment&gt;
+}
+<span class="c">// preview text: Text(post.body, maxLines = 2, overflow = TextOverflow.Ellipsis)</span></code></pre>
+<p>Surprise "mark as read": keep a <code>MutableStateFlow&lt;Set&lt;Int&gt;&gt;</code> in an Activity-scoped ViewModel and draw read rows with <code>Modifier.alpha(0.5f)</code> (import <code>androidx.compose.ui.draw.alpha</code>). "Across restarts?" → DataStore or Room.</p>
+</details>
+
+<details>
+<summary>6C Mock: unfamiliar API (REST Countries)</summary>
+<pre><code>data class Country(
+    val name: CountryName, val flags: Flags, val region: String,
+    val population: Long, val capital: List&lt;String&gt;?, val cca3: String
+)
+data class CountryName(val common: String)
+data class Flags(val png: String)
+
+interface CountryApi {
+    @GET("v3.1/all")
+    suspend fun getAll(
+        @Query("fields") fields: String = "name,flags,region,population,capital,cca3"   <span class="c">// required</span>
+    ): List&lt;Country&gt;
+}
+<span class="c">// base URL: "https://restcountries.com/"  ·  key = { it.cca3 }  ·  route "detail/{cca3}"</span>
+
+fun formatPopulation(n: Long): String = when {
+    n &gt;= 1_000_000_000 -&gt; "%.1fB".format(n / 1e9)
+    n &gt;= 1_000_000 -&gt; "%.1fM".format(n / 1e6)
+    n &gt;= 1_000 -&gt; "%.1fK".format(n / 1e3)
+    else -&gt; n.toString()
+}
+<span class="c">// capital: country.capital?.firstOrNull() ?: "No capital"</span>
+<span class="c">// region chips: data.map { it.region }.distinct().sorted() → FilterChip; filter in combine</span></code></pre>
+</details>
+</section>
+
+<section id="compose">
+<h2>Compose quick reference</h2>
+<table>
+<tr><th>Need</th><th>Use</th></tr>
+<tr><td>Vertical / horizontal / layered</td><td><code>Column</code> / <code>Row</code> / <code>Box</code></td></tr>
+<tr><td>Push to far edge</td><td><code>Spacer(Modifier.weight(1f))</code> (only inside Row/Column)</td></tr>
+<tr><td>Gap</td><td><code>Spacer(Modifier.width(12.dp))</code> or <code>Arrangement.spacedBy(8.dp)</code></td></tr>
+<tr><td>Center children</td><td>Row: <code>verticalAlignment = Alignment.CenterVertically</code> · Column: <code>horizontalAlignment = Alignment.CenterHorizontally</code> · Box: <code>contentAlignment = Alignment.Center</code></td></tr>
+<tr><td>Scrolling list</td><td><code>LazyColumn { items(list, key = { it.id }) { ... } }</code> · single row: <code>item { }</code></td></tr>
+<tr><td>Tap</td><td><code>Modifier.clickable { }</code> (put it before <code>padding</code> so the padding is tappable)</td></tr>
+<tr><td>Image from URL</td><td><code>AsyncImage(model = url, contentDescription = name, modifier = Modifier.size(40.dp))</code></td></tr>
+<tr><td>Text input</td><td><code>OutlinedTextField(value = q, onValueChange = onQ, label = { Text("Search") }, singleLine = true)</code></td></tr>
+<tr><td>Truncate</td><td><code>Text(s, maxLines = 2, overflow = TextOverflow.Ellipsis)</code></td></tr>
+<tr><td>Loading</td><td><code>CircularProgressIndicator()</code></td></tr>
+<tr><td>Card row</td><td><code>Card(Modifier.fillMaxWidth().padding(8.dp)) { ... }</code></td></tr>
+<tr><td>Local UI state</td><td><code>var x by remember { mutableStateOf(false) }</code> · survives rotation: <code>rememberSaveable</code></td></tr>
+<tr><td>ViewModel state</td><td><code>val s by vm.state.collectAsStateWithLifecycle()</code></td></tr>
+<tr><td>Run once / on key change</td><td><code>LaunchedEffect(key) { ... }</code></td></tr>
+<tr><td>Theme values</td><td><code>MaterialTheme.typography.bodySmall</code>, <code>MaterialTheme.colorScheme.primary</code></td></tr>
+<tr><td>Experimental API error</td><td><code>@OptIn(ExperimentalMaterial3Api::class)</code> (TopAppBar, PullToRefreshBox)</td></tr>
+</table>
+<p><b>Rules:</b> UI = f(state). Composables return nothing and can only be called from composables. Data flows down; events flow up as lambdas. No fetching or list-building inside composables. Every composable takes <code>modifier: Modifier = Modifier</code>.</p>
+</section>
+
+<section id="kotlin">
+<h2>Kotlin quick reference</h2>
+<pre><code>list.filter { it.price &gt; 0 }          list.map { it.name }           list.find { it.id == id }
+list.sortedBy { it.rank }             list.sortedByDescending { it.price }
+list.take(50)                         list.distinct()                list.groupBy { it.region }
+list.any { }  list.all { }  list.count { }  list.sumOf { it.price }  list.joinToString { it.name }
+list.firstOrNull()                    list + item   set - item       list.filterNot { }
+
+s.contains(q, ignoreCase = true)      s.replaceFirstChar { it.uppercase() }   s.uppercase()
+s.substringAfterLast('/')             s.trimEnd('/')    s.toIntOrNull()       s.toDoubleOrNull()
+"%.2f".format(x)                      "$" + "%.2f".format(price)              "%.1fM".format(n / 1e6)
+
+a ?: b                <span class="c">// b if a is null</span>
+a?.b                  <span class="c">// null if a is null</span>
+x as? Type            <span class="c">// null if not that type</span>
+obj.copy(price = 1.0) <span class="c">// data class: new object, one field changed</span>
+when (val s = state) { is X -&gt; ...; else -&gt; ... }
+viewModel::load       <span class="c">// function reference = { viewModel.load() }</span></code></pre>
+</section>
+
+<section id="bugs">
+<h2>Error → fix</h2>
+<table>
+<tr><th>You see</th><th>Fix</th></tr>
+<tr><td>Unresolved reference (<code>Row</code>, <code>width</code>, <code>padding</code>, <code>getValue</code>)</td><td>Missing import. Use Alt+Enter and pick the <code>androidx.compose</code> one. Extension functions like <code>width</code> need their own import.</td></tr>
+<tr><td>@Composable invocations can only happen from a @Composable function</td><td>A composable was called inside <code>LazyColumn { }</code> or <code>onClick = { }</code>. Wrap it in <code>item { }</code>, or change state instead.</td></tr>
+<tr><td>Property delegate must have a getValue method</td><td><code>import androidx.compose.runtime.getValue</code></td></tr>
+<tr><td>This API is experimental</td><td><code>@OptIn(ExperimentalMaterial3Api::class)</code></td></tr>
+<tr><td>Smart cast impossible on <code>state</code></td><td><code>when (val s = state)</code></td></tr>
+<tr><td><code>UnknownHostException</code> / <code>SecurityException</code></td><td>INTERNET permission missing. Add it and reinstall the app.</td></tr>
+<tr><td>Cleartext HTTP traffic not permitted</td><td>Use <code>https</code>, or <code>android:usesCleartextTraffic="true"</code></td></tr>
+<tr><td>baseUrl must end in /</td><td>Add the trailing <code>/</code></td></tr>
+<tr><td>Expected BEGIN_ARRAY but was BEGIN_OBJECT</td><td>The JSON is wrapped. Add <code>data class Resp(val results: List&lt;T&gt;)</code></td></tr>
+<tr><td>Expected BEGIN_OBJECT but was BEGIN_ARRAY</td><td>The opposite: return <code>List&lt;T&gt;</code></td></tr>
+<tr><td>Field shows null or blank</td><td>Name mismatch. Use <code>@SerializedName("json_name")</code> and check Logcat.</td></tr>
+<tr><td>NullPointerException on a model field</td><td>JSON had null. Make the field nullable (<code>?</code>) and use <code>?: "—"</code></td></tr>
+<tr><td><code>NetworkOnMainThreadException</code></td><td>Make the API function <code>suspend</code> and call it in <code>viewModelScope.launch</code></td></tr>
+<tr><td>Endless requests in Logcat</td><td>Loading was called from the composable body. Move it to the ViewModel <code>init</code>.</td></tr>
+<tr><td>List resets on rotation</td><td>State was in <code>remember</code> or the Activity. Move it to the ViewModel.</td></tr>
+<tr><td>Content under the status bar</td><td>Pass <code>Modifier.padding(innerPadding)</code> to the content</td></tr>
+<tr><td>Image blank</td><td>Missing <code>coil-network-okhttp</code>, or the URL is null</td></tr>
+<tr><td>LazyColumn crash: infinite height</td><td>Don't nest it inside <code>Column(Modifier.verticalScroll())</code></td></tr>
+<tr><td>Typing does nothing in a text field</td><td><code>onValueChange</code> must update the state that feeds <code>value</code></td></tr>
+<tr><td>UI doesn't update after a change</td><td>An object was mutated in place. Use a <code>val</code> model + <code>copy()</code> and assign a new list.</td></tr>
+<tr><td>Local server unreachable from the emulator</td><td>Use <code>10.0.2.2</code>, not <code>localhost</code></td></tr>
+<tr><td>HTTP 429</td><td>Rate limited. Catch <code>HttpException</code>, show a message, wait before retrying.</td></tr>
+</table>
+</section>
+
+</body>
+</html>
